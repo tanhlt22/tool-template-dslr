@@ -114,6 +114,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
   });
   const [zoom, setZoom] = useState(1);
   const [verticalControls, setVerticalControls] = useState(false);
+  const [compactControls, setCompactControls] = useState(false); // vùng vẽ hẹp: ẩn thanh trượt để không đè nút lưới
   const widthRef = useRef(width);
   const heightRef = useRef(height);
   const snapToGridRef = useRef(snapToGrid);
@@ -687,7 +688,6 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
       const canvasEl = el.querySelector('.canvas-container') as HTMLElement;
       if (!canvasEl) return;
 
-      const isMobile = el.offsetWidth < 768;
       const margin = 16;
       const controlsHeight = 64; // thanh thu phóng ở góc dưới
       const sideControlsWidth = 140; // thanh thu phóng dọc bên trái, nút lưới bên phải
@@ -700,6 +700,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
       const fullHeightW = currentW * Math.min(availableW / currentW, (el.offsetHeight - margin * 2) / currentH, 1);
       const overlapsControls = (el.offsetWidth - fullHeightW) / 2 < sideControlsWidth;
       setVerticalControls(!overlapsControls);
+      setCompactControls(overlapsControls && el.offsetWidth < 520);
       const bottomSpace = overlapsControls ? controlsHeight : margin;
       el.style.paddingBottom = `${bottomSpace}px`;
       const availableH = el.offsetHeight - margin - bottomSpace;
@@ -707,14 +708,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
       const scaleX = availableW / currentW;
       const scaleY = availableH / currentH;
 
-      let baseScale;
-      if (isMobile) {
-        // On mobile, scale to fit the width so it's readable, and allow vertical scrolling
-        baseScale = Math.min(scaleX, 1.0);
-      } else {
-        // On desktop, scale to fit both dimensions
-        baseScale = Math.min(scaleX, scaleY, 1.0);
-      }
+      const baseScale = Math.min(scaleX, scaleY, 1);
 
       const scale = baseScale * zoomRef.current;
 
@@ -1234,11 +1228,11 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
         <button
           type="button"
           aria-label="Di chuyển khung vẽ"
-          className="rounded p-1 text-slate-200 hover:bg-white/10"
+          className={compactControls ? 'hidden' : 'rounded p-1 text-slate-200 hover:bg-white/10'}
         >
           <Hand className="h-4 w-4" aria-hidden="true" />
         </button>
-        <div className={verticalControls ? 'h-px w-5 bg-slate-600' : 'h-5 w-px bg-slate-600'} />
+        <div className={compactControls ? 'hidden' : verticalControls ? 'h-px w-5 bg-slate-600' : 'h-5 w-px bg-slate-600'} />
         <button
           type="button"
           onClick={() => setZoom((value) => Math.max(0.25, Number((value - 0.1).toFixed(2))))}
@@ -1255,7 +1249,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
           step={5}
           value={zoomPercent}
           onChange={(event) => setZoom(Number(event.target.value) / 100)}
-          className={verticalControls ? 'h-28 w-1 accent-white [direction:rtl] [writing-mode:vertical-lr]' : 'h-1 w-32 accent-white'}
+          className={compactControls ? 'hidden' : verticalControls ? 'h-28 w-1 accent-white [direction:rtl] [writing-mode:vertical-lr]' : 'h-1 w-32 accent-white'}
         />
         <button
           type="button"

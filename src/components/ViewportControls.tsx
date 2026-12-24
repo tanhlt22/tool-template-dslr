@@ -11,7 +11,7 @@ interface ViewportControlsProps {
 export const ViewportControls: React.FC<ViewportControlsProps> = ({
   showGrid, snapToGrid, onToggleGrid, onToggleSnap
 }) => (
-  <div className="absolute bottom-6 right-6 z-10 flex items-center gap-2 bg-white/95 backdrop-blur-xl border border-[#dee8ff] p-1.5 rounded-2xl shadow-lg">
+  <div className="absolute bottom-4 right-4 z-10 flex items-center gap-2 bg-white/95 backdrop-blur-xl border border-[#dee8ff] p-1.5 rounded-2xl shadow-lg">
     <button
       onClick={onToggleGrid}
       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-black transition-all active:scale-95 ${showGrid
