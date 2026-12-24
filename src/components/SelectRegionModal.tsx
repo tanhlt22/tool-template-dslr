@@ -16,6 +16,7 @@ import {
   X
 } from 'lucide-react';
 import { FrameElement, FrameSlot } from '../types/canvas';
+import { buildSelectionMask, ColorSeed, punchMask, removeSeedsAt } from '../utils/colorRegion';
 
 export type RegionModalMode = 'punch_color' | 'punch_slot' | 'crop' | 'recolor';
 export type RecolorSubTool = 'brush' | 'eraser' | 'bucket' | 'replace';
@@ -163,7 +164,9 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
 
   // --- TAB 1: PUNCH COLOR STATE ---
   const [punchTolerance, setPunchTolerance] = useState(10);
-  const [punchPickedColor, setPunchPickedColor] = useState<[number, number, number] | null>(null);
+  const [punchRegionCount, setPunchRegionCount] = useState(0);
+  const punchSeedsRef = useRef<ColorSeed[]>([]);
+  const punchMaskRef = useRef<Uint8Array | null>(null);
   const [punchMatchCount, setPunchMatchCount] = useState(0);
 
   // --- TAB 3: CROP STATE ---
@@ -193,6 +196,8 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
   const [recolorBlendMode, setRecolorBlendMode] = useState<'solid' | 'color'>('solid');
   const [recolorMatchCount, setRecolorMatchCount] = useState(0);
 
+  const updatePunchSelectionRef = useRef<(seeds: ColorSeed[]) => void>(() => {});
+
   // Save current canvas state to snapshot stack (synchronous, 1ms, zero lag)
   const saveCanvasSnapshot = useCallback(() => {
     const canvas = canvasRef.current;
@@ -217,6 +222,10 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
 
   // Photoshop-like Undo
   const handleUndo = useCallback(() => {
+    if (punchSeedsRef.current.length > 0) {
+      updatePunchSelectionRef.current(punchSeedsRef.current.slice(0, -1));
+      return;
+    }
     if (snapshotIndexRef.current > 0) {
       snapshotIndexRef.current--;
       const canvas = canvasRef.current;
@@ -231,6 +240,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
 
   // Photoshop-like Redo
   const handleRedo = useCallback(() => {
+    if (punchSeedsRef.current.length > 0) return;
     if (snapshotIndexRef.current < canvasSnapshotsRef.current.length - 1) {
       snapshotIndexRef.current++;
       const canvas = canvasRef.current;
@@ -245,6 +255,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
 
   // Reset to original image
   const handleResetToOriginal = useCallback(() => {
+    updatePunchSelectionRef.current([]);
     if (canvasSnapshotsRef.current.length > 0) {
       snapshotIndexRef.current = 0;
       const canvas = canvasRef.current;
@@ -299,7 +310,9 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
   useEffect(() => {
     if (!isOpen || !imageUrl) return;
     setMode(initialMode);
-    setPunchPickedColor(null);
+    punchSeedsRef.current = [];
+    punchMaskRef.current = null;
+    setPunchRegionCount(0);
     setPunchMatchCount(0);
     setPunchTolerance(10);
     setPickedSourceColor(null);
@@ -388,39 +401,42 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
       });
   };
 
-  // Redraw preview for Punch Color (red highlight)
-  const redrawPunchColorPreview = (color: [number, number, number] | null, tol: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas || canvasSnapshotsRef.current.length === 0) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Use current baseline snapshot
+  // Vùng chọn đục lỗ: ảnh gốc + vùng đỏ là phần sẽ bị đục
+  const updatePunchSelection = (seeds: ColorSeed[], tol: number) => {
+    punchSeedsRef.current = seeds;
+    setPunchRegionCount(seeds.length);
+    const ctx = canvasRef.current?.getContext('2d');
     const baseline = canvasSnapshotsRef.current[snapshotIndexRef.current];
-    const preview = ctx.createImageData(baseline.width, baseline.height);
-    preview.data.set(baseline.data);
+    if (!ctx || !baseline) return;
 
-    let matches = 0;
-    if (color) {
-      const [pr, pg, pb] = color;
-      const threshold = (tol / 100) * 441.7;
-      const data = preview.data;
-      for (let i = 0; i < data.length; i += 4) {
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const a = data[i + 3];
-        if (a > 0 && distance(r, g, b, pr, pg, pb) <= threshold) {
-          matches += 1;
-          data[i] = 239;
-          data[i + 1] = 68;
-          data[i + 2] = 68;
-          data[i + 3] = 180;
-        }
-      }
+    if (seeds.length === 0) {
+      punchMaskRef.current = null;
+      setPunchMatchCount(0);
+      ctx.putImageData(baseline, 0, 0);
+      return;
+    }
+
+    const { mask, count } = buildSelectionMask(baseline, seeds, tol);
+    punchMaskRef.current = mask;
+    setPunchMatchCount(count);
+
+    const preview = new ImageData(new Uint8ClampedArray(baseline.data), baseline.width, baseline.height);
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i]) continue;
+      preview.data[i * 4] = 239;
+      preview.data[i * 4 + 1] = 68;
+      preview.data[i * 4 + 2] = 68;
+      preview.data[i * 4 + 3] = 180;
     }
     ctx.putImageData(preview, 0, 0);
-    setPunchMatchCount(matches);
+  };
+
+  updatePunchSelectionRef.current = (seeds) => updatePunchSelection(seeds, punchTolerance);
+
+  // Rời tab đục lỗ phải bỏ lớp đỏ xem trước, nếu không nó dính vào ảnh của tab khác
+  const changeMode = (next: RegionModalMode) => {
+    if (mode === 'punch_color' && next !== 'punch_color') updatePunchSelection([], punchTolerance);
+    setMode(next);
   };
 
   // Redraw preview for Replace Color (global replace)
@@ -660,10 +676,18 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
     }
 
     if (mode === 'punch_color') {
-      const pixel = ctx.getImageData(coords.x, coords.y, 1, 1).data;
-      const color: [number, number, number] = [pixel[0], pixel[1], pixel[2]];
-      setPunchPickedColor(color);
-      redrawPunchColorPreview(color, punchTolerance);
+      const baseline = canvasSnapshotsRef.current[snapshotIndexRef.current];
+      if (!baseline) return;
+      const index = coords.y * baseline.width + coords.x;
+      const seeds = punchSeedsRef.current;
+      if (punchMaskRef.current?.[index]) {
+        // Bấm lại vào vùng đã chọn để bỏ chọn
+        updatePunchSelection(removeSeedsAt(baseline, seeds, punchTolerance, coords.x, coords.y), punchTolerance);
+        return;
+      }
+      const [r, g, b, a] = baseline.data.subarray(index * 4, index * 4 + 4);
+      if (a === 0) return;
+      updatePunchSelection([...seeds, { x: coords.x, y: coords.y, color: [r, g, b] }], punchTolerance);
       return;
     }
 
@@ -958,51 +982,16 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
 
   // 2. Generate Punched Color DataURL
   const generatePunchColorDataUrl = (): string | null => {
-    const canvas = canvasRef.current;
-    if (!canvas || !punchPickedColor || canvasSnapshotsRef.current.length === 0) return null;
-
     const baseline = canvasSnapshotsRef.current[snapshotIndexRef.current];
-    const [pr, pg, pb] = punchPickedColor;
-    const threshold = (punchTolerance / 100) * 441.7;
-    const output = new ImageData(new Uint8ClampedArray(baseline.data), baseline.width, baseline.height);
-    const data = output.data;
-    const w = output.width;
-    const h = output.height;
-
-    const matchMask = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) {
-      const pi = i * 4;
-      if (data[pi + 3] > 0 && distance(data[pi], data[pi + 1], data[pi + 2], pr, pg, pb) <= threshold) {
-        matchMask[i] = 1;
-      }
-    }
-
-    const dilatedMask = new Uint8Array(matchMask);
-    for (let y = 1; y < h - 1; y++) {
-      for (let x = 1; x < w - 1; x++) {
-        const i = y * w + x;
-        if (matchMask[i] === 1) {
-          dilatedMask[i - 1] = 1;
-          dilatedMask[i + 1] = 1;
-          dilatedMask[i - w] = 1;
-          dilatedMask[i + w] = 1;
-        }
-      }
-    }
-
-    for (let i = 0; i < w * h; i++) {
-      if (dilatedMask[i] === 1) {
-        data[i * 4 + 3] = 0;
-      }
-    }
+    if (!baseline) return null;
+    const mask = punchMaskRef.current;
 
     const outCanvas = document.createElement('canvas');
-    outCanvas.width = output.width;
-    outCanvas.height = output.height;
+    outCanvas.width = baseline.width;
+    outCanvas.height = baseline.height;
     const outCtx = outCanvas.getContext('2d');
     if (!outCtx) return null;
-    outCtx.putImageData(output, 0, 0);
-
+    outCtx.putImageData(mask ? punchMask(baseline, mask) : baseline, 0, 0);
     return outCanvas.toDataURL('image/png');
   };
 
@@ -1059,7 +1048,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
       }
       setIsProcessing(false);
     } else if (mode === 'punch_color') {
-      const punched = punchPickedColor ? generatePunchColorDataUrl() : canvasRef.current?.toDataURL('image/png');
+      const punched = generatePunchColorDataUrl();
       if (punched) {
         onApply(punched, false);
       }
@@ -1096,8 +1085,8 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
   const isEyedropperActive = isSamplingColor || isAltSampling || (mode === 'recolor' && activeEyedropper !== null);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
-      <div className="flex w-full max-w-4xl max-h-[94vh] flex-col rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 backdrop-blur-sm">
+      <div className="flex w-full max-w-6xl max-h-[96vh] flex-col rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3.5 bg-slate-50/70">
           <div className="flex items-center gap-3">
@@ -1109,7 +1098,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
                 Chỉnh sửa ảnh & Đục lỗ khung hình
               </h2>
               <p className="text-xs text-slate-500 font-medium line-clamp-1">
-                {mode === 'punch_color' && 'Đục lỗ nền theo màu (chấm vào màu cần xóa và khử răng cưa viền).'}
+                {mode === 'punch_color' && 'Bấm vào từng ô màu muốn đục (chọn được nhiều ô). Chỉ vùng liền với chỗ bấm bị đục, chỗ khác trùng màu vẫn giữ nguyên.'}
                 {mode === 'punch_slot' && 'Đục lỗ các ô ảnh theo khung slot hiện tại (mở rộng 3px tránh lem viền).'}
                 {mode === 'crop' && 'Cắt ảnh (Crop) theo kích thước pixel hoặc tỷ lệ chuẩn cho photobooth.'}
                 {mode === 'recolor' && recolorTool === 'brush' && 'Cọ tô màu kiểu Photoshop: Hút màu từ ảnh (hoặc giữ phím Alt), rồi giữ chuột tô trực tiếp lên ảnh!'}
@@ -1126,7 +1115,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
               <button
                 type="button"
                 onClick={handleUndo}
-                disabled={!canUndo}
+                disabled={!canUndo && punchRegionCount === 0}
                 title="Hoàn tác nét vẽ / bước trước (Ctrl+Z)"
                 className="rounded p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:pointer-events-none"
               >
@@ -1144,7 +1133,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
               <button
                 type="button"
                 onClick={handleResetToOriginal}
-                disabled={!canUndo && !canRedo}
+                disabled={!canUndo && !canRedo && punchRegionCount === 0}
                 title="Khôi phục ảnh gốc ban đầu"
                 className="rounded p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 disabled:pointer-events-none"
               >
@@ -1169,7 +1158,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                setMode('recolor');
+                changeMode('recolor');
                 setRecolorTool('brush');
               }}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
@@ -1182,7 +1171,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setMode('crop')}
+              onClick={() => changeMode('crop')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                 mode === 'crop' ? 'bg-rose-700 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'
               }`}
@@ -1193,7 +1182,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setMode('punch_color')}
+              onClick={() => changeMode('punch_color')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
                 mode === 'punch_color' ? 'bg-rose-700 text-white shadow-sm' : 'text-slate-700 hover:bg-slate-100'
               }`}
@@ -1205,7 +1194,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                setMode('punch_slot');
+                changeMode('punch_slot');
                 if (canvasRef.current) {
                   const img = new Image();
                   img.src = canvasRef.current.toDataURL();
@@ -1229,7 +1218,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
         </div>
 
         {/* Canvas Display Viewport */}
-        <div className="flex-1 overflow-auto bg-slate-900/5 p-4 flex items-center justify-center min-h-[300px]">
+        <div className="flex-1 overflow-auto bg-slate-900/5 p-2 flex items-center justify-center min-h-[300px]">
           <div
             className="flex items-center justify-center rounded-lg border border-dashed border-slate-300 p-2 shadow-inner"
             style={CHECKER_STYLE}
@@ -1237,7 +1226,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
             {/* Slot Preview Canvas */}
             <canvas
               ref={slotCanvasRef}
-              className={`max-h-[380px] w-auto max-w-full rounded shadow-sm ${
+              className={`max-h-[max(280px,calc(96vh-300px))] w-auto max-w-full rounded shadow-sm ${
                 mode === 'punch_slot' ? 'block' : 'hidden'
               }`}
             />
@@ -1250,7 +1239,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
                 onPointerMove={handleCanvasPointerMove}
                 onPointerUp={handleCanvasPointerUp}
                 onPointerLeave={handleCanvasPointerLeave}
-                className={`block max-h-[380px] w-auto max-w-full rounded shadow-sm select-none touch-none ${
+                className={`block max-h-[max(280px,calc(96vh-300px))] w-auto max-w-full rounded shadow-sm select-none touch-none ${
                   isEyedropperActive || mode === 'punch_color'
                     ? 'cursor-crosshair'
                     : mode === 'recolor' && (recolorTool === 'brush' || recolorTool === 'eraser')
@@ -1660,24 +1649,11 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
           {/* TAB 1: PUNCH COLOR */}
           {mode === 'punch_color' && (
             <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-700">Màu cần đục lỗ:</span>
-                <div
-                  className="h-7 w-7 rounded-md border border-slate-300 shadow-inner"
-                  style={{
-                    backgroundColor: punchPickedColor
-                      ? `rgb(${punchPickedColor.join(',')})`
-                      : 'transparent'
-                  }}
-                />
-                {punchPickedColor ? (
-                  <span className="text-xs font-mono font-semibold text-slate-700">
-                    rgb({punchPickedColor.join(', ')})
-                  </span>
-                ) : (
-                  <span className="text-xs text-slate-400 italic">Bấm vào màu trên ảnh để chọn</span>
-                )}
-              </div>
+              <span className="text-xs font-bold text-slate-700">
+                {punchRegionCount > 0
+                  ? `Đã chọn ${punchRegionCount} vùng · ${punchMatchCount.toLocaleString()} điểm ảnh`
+                  : 'Chưa chọn vùng nào'}
+              </span>
 
               <div className="flex flex-1 min-w-[200px] items-center gap-2">
                 <label htmlFor="punch-tolerance" className="text-xs font-bold text-slate-700 whitespace-nowrap">
@@ -1692,18 +1668,21 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
                   onChange={(e) => {
                     const tol = Number(e.target.value);
                     setPunchTolerance(tol);
-                    if (punchPickedColor) redrawPunchColorPreview(punchPickedColor, tol);
+                    updatePunchSelection(punchSeedsRef.current, tol);
                   }}
                   className="flex-1 accent-rose-700"
                 />
                 <span className="w-10 text-right text-xs font-bold text-slate-700">{punchTolerance}%</span>
               </div>
 
-              {punchPickedColor && (
-                <span className="text-xs font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200">
-                  {punchMatchCount.toLocaleString()} điểm ảnh khớp màu
-                </span>
-              )}
+              <button
+                type="button"
+                onClick={() => updatePunchSelection([], punchTolerance)}
+                disabled={punchRegionCount === 0}
+                className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Xóa vùng chọn
+              </button>
             </div>
           )}
 
@@ -1890,7 +1869,7 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
               onClick={handleFinalApply}
               disabled={
                 isProcessing ||
-                (mode === 'punch_color' && !punchPickedColor && !canUndo) ||
+                (mode === 'punch_color' && punchRegionCount === 0 && !canUndo) ||
                 (mode === 'punch_slot' && slots.length === 0)
               }
               className="inline-flex items-center gap-2 rounded-lg bg-rose-700 px-4 py-2 text-xs font-bold text-white hover:bg-rose-800 shadow-sm disabled:opacity-50"

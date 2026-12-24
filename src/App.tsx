@@ -95,6 +95,19 @@ export function App({ initialView = 'editor' }: { initialView?: AppView }) {
               height: newH
             };
           }
+          if (e.type === 'qr') {
+            // QR phải giữ nguyên tỷ lệ, bóp méo là máy không quét được
+            const scale = Math.sqrt(scaleX * scaleY);
+            const qrWidth = Math.max(10, Math.round(e.width * scale));
+            const qrHeight = Math.max(10, Math.round(e.height * scale));
+            return {
+              ...e,
+              x: Math.round((e.x + e.width / 2) * scaleX - qrWidth / 2),
+              y: Math.round((e.y + e.height / 2) * scaleY - qrHeight / 2),
+              width: qrWidth,
+              height: qrHeight
+            };
+          }
           return {
             ...e,
             x: Math.round(e.x * scaleX),

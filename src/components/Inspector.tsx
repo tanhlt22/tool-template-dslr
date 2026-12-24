@@ -1,4 +1,5 @@
 import React from 'react';
+import { getQrLink } from '../utils/qr';
 import {
   AlignCenter,
   AlignLeft,
@@ -507,13 +508,18 @@ export const Inspector: React.FC<InspectorProps> = ({
                   <input
                     name="qrLink"
                     type="url"
-                    value={activeElement.content}
+                    value={getQrLink(activeElement)}
                     onChange={(event) => onUpdateProp('content', event.target.value)}
-                    placeholder="https://..."
+                    placeholder="Dán link, ví dụ https://..."
                     autoComplete="off"
                     className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs font-semibold focus:border-rose-700 focus:outline-none"
                   />
                 </label>
+                <p className="mt-2 text-[11px] font-medium leading-relaxed text-slate-500">
+                  {getQrLink(activeElement)
+                    ? 'QR cố định: link này được in thẳng lên khung, mọi ảnh đều giống nhau.'
+                    : 'Để trống: khi xuất ZIP, phần mềm chụp tự tạo QR riêng cho từng khách. Nếu xuất PNG thì cần điền link, QR xám chỉ là mẫu.'}
+                </p>
               </section>
             )}
 

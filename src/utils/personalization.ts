@@ -64,13 +64,6 @@ export function applyPersonalizationToElements(
       };
     }
 
-    if (element.type === 'qr' && (!element.content || element.content === 'https://lumibooth.com' || element.content === 'https://haivustudio.com' || element.content === 'https://picadesign.vn')) {
-      return {
-        ...element,
-        content: data.galleryUrl
-      };
-    }
-
     return element;
   });
 }

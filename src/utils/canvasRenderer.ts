@@ -1,7 +1,7 @@
 import { fabric } from 'fabric';
 import { FrameSlot, FrameElement } from '../types/canvas';
 import JSZip from 'jszip';
-import QRCode from 'qrcode';
+import { createQrCanvas, getQrLink } from './qr';
 import { resolveAssetUrl } from './storage';
 
 /**
@@ -198,13 +198,7 @@ export async function renderAllElements(
         img.src = resolveAssetUrl(elem.content);
       });
     } else if (elem.type === 'qr') {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-elem.width / 2, -elem.height / 2, elem.width, elem.height);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-elem.width / 2 + 10, -elem.height / 2 + 10, 30, 30);
-      ctx.fillRect(elem.width / 2 - 40, -elem.height / 2 + 10, 30, 30);
-      ctx.fillRect(-elem.width / 2 + 10, elem.height / 2 - 40, 30, 30);
-      ctx.fillRect(elem.width / 2 - 30, elem.height / 2 - 30, 15, 15);
+      ctx.drawImage(createQrCanvas(getQrLink(elem)), -elem.width / 2, -elem.height / 2, elem.width, elem.height);
       ctx.restore();
     } else {
       ctx.restore();
@@ -374,7 +368,10 @@ export async function generateDslrboothZip(
 
   // 2. Kiểm tra có phần tử overlay hay không (tất cả các element khác QR)
   const nonQrElements = elements.filter(e => e.type !== 'qr' && e.visible !== false);
-  const hasOverlay = nonQrElements.length > 0;
+  // QR có link cố định: in thẳng vào overlay, vì thẻ <QrCode> của dslrBooth luôn thay bằng link của phiên chụp.
+  const visibleQrElements = elements.filter(e => e.type === 'qr' && e.visible !== false);
+  const linkQrElements = visibleQrElements.filter(e => getQrLink(e));
+  const hasOverlay = nonQrElements.length > 0 || linkQrElements.length > 0;
 
   if (hasOverlay) {
     const overlayCanvas = document.createElement('canvas');
@@ -391,6 +388,7 @@ export async function generateDslrboothZip(
       // mọi lớp tại ô ảnh). Nếu không, khung ảnh đặc / sticker đè lên ô sẽ che mất ảnh chụp ở
       // phần mềm ghép ảnh nằm dưới overlay (dslrBooth, LumiBooth...).
       punchSlotHoles(overCtx, slots, false);
+      await renderAllElements(overCtx, linkQrElements);
       overCtx.restore();
     }
     const overBlob = await new Promise<Blob | null>(res => overlayCanvas.toBlob(res, 'image/png'));
@@ -437,7 +435,7 @@ export async function generateDslrboothZip(
 
   // 4. template.xml — chuẩn DSLRbooth (UTF-8 BOM, CRLF, đúng thứ tự ZIndex, loại bỏ thuộc tính thừa)
   const visibleSlots = slots.filter(s => s.visible !== false);
-  const qrElements = elements.filter(e => e.type === 'qr' && e.visible !== false);
+  const qrElements = visibleQrElements.filter(e => !getQrLink(e));
 
   // Tính ZIndex tăng dần từ dưới lên trên
   let currentZIndex = 0;

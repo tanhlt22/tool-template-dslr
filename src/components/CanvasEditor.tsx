@@ -3,6 +3,7 @@ import { fabric } from 'fabric';
 import { Hand, ZoomIn, ZoomOut } from 'lucide-react';
 import { FrameSlot, FrameElement } from '../types/canvas';
 import { resolveAssetUrl } from '../utils/storage';
+import { createQrCanvas, getQrLink } from '../utils/qr';
 
 const globalFabricImageCache: Record<string, HTMLImageElement> = {};
 
@@ -112,6 +113,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
     time: 0
   });
   const [zoom, setZoom] = useState(1);
+  const [verticalControls, setVerticalControls] = useState(false);
   const widthRef = useRef(width);
   const heightRef = useRef(height);
   const snapToGridRef = useRef(snapToGrid);
@@ -685,14 +687,23 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
       const canvasEl = el.querySelector('.canvas-container') as HTMLElement;
       if (!canvasEl) return;
 
-      const isMobile = el.clientWidth < 768;
-      const paddingX = isMobile ? 32 : 64;
-      const paddingY = isMobile ? 100 : 120; // Extra padding for bottom controls
-      const availableW = el.clientWidth - paddingX;
-      const availableH = el.clientHeight - paddingY;
-
+      const isMobile = el.offsetWidth < 768;
+      const margin = 16;
+      const controlsHeight = 64; // thanh thu phóng ở góc dưới
+      const sideControlsWidth = 140; // thanh thu phóng dọc bên trái, nút lưới bên phải
+      const availableW = el.offsetWidth - margin * 2;
       const currentW = widthRef.current;
       const currentH = heightRef.current;
+
+      // Khung đứng còn chỗ hai bên: dựng thanh thu phóng dọc để khung dùng hết chiều cao.
+      // Khung ngang: để thanh nằm ngang và chừa chỗ phía dưới.
+      const fullHeightW = currentW * Math.min(availableW / currentW, (el.offsetHeight - margin * 2) / currentH, 1);
+      const overlapsControls = (el.offsetWidth - fullHeightW) / 2 < sideControlsWidth;
+      setVerticalControls(!overlapsControls);
+      const bottomSpace = overlapsControls ? controlsHeight : margin;
+      el.style.paddingBottom = `${bottomSpace}px`;
+      const availableH = el.offsetHeight - margin - bottomSpace;
+
       const scaleX = availableW / currentW;
       const scaleY = availableH / currentH;
 
@@ -720,14 +731,14 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
 
     resizeCanvasContainerRef.current = resizeCanvasContainer;
 
-    // Resize listener
-    window.addEventListener('resize', resizeCanvasContainer);
-    setTimeout(resizeCanvasContainer, 100);
+    // Vừa lại khung mỗi khi vùng vẽ đổi kích thước (đổi cửa sổ, thanh công cụ xuống dòng...)
+    const resizeObserver = new ResizeObserver(resizeCanvasContainer);
+    if (containerRef.current) resizeObserver.observe(containerRef.current);
 
     return () => {
       console.log('[CanvasEditor] Disposing Fabric.js canvas');
       onCanvasSnapshotReady?.(null);
-      window.removeEventListener('resize', resizeCanvasContainer);
+      resizeObserver.disconnect();
       resizeCanvasContainerRef.current = null;
       canvas.dispose();
       fabricCanvas.current = null;
@@ -1046,21 +1057,13 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
         } else if (elem.type === 'qr') {
           const fabricImg = existing as fabric.Image;
           if (existing.data?.content !== elem.content) {
-            const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(elem.content)}&size=150x150`;
-            fabricImg.setSrc(qrUrl, () => {
-              fabricImg.set({
-                scaleX: elem.width / (fabricImg.width || 1),
-                scaleY: elem.height / (fabricImg.height || 1),
-              });
-              existing.data.content = elem.content;
-              existing.canvas?.requestRenderAll();
-            }, { crossOrigin: 'anonymous' });
-          } else {
-            fabricImg.set({
-              scaleX: elem.width / (fabricImg.width || 1),
-              scaleY: elem.height / (fabricImg.height || 1),
-            });
+            fabricImg.setElement(createQrCanvas(getQrLink(elem)) as unknown as HTMLImageElement);
+            existing.data.content = elem.content;
           }
+          fabricImg.set({
+            scaleX: elem.width / (fabricImg.width || 1),
+            scaleY: elem.height / (fabricImg.height || 1),
+          });
         }
       } else {
         if (elem.type === 'text') {
@@ -1125,26 +1128,19 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
             canvas.renderAll();
           });
         } else if (elem.type === 'qr') {
-          // Dynamic QR Code link visual generator
-          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(elem.content)}&size=150x150`;
-          loadCachedFabricImage(qrUrl, (img) => {
-            if (canvas !== fabricCanvas.current) return;
-            img.set({
-              left: elem.x,
-              top: elem.y,
-              scaleX: elem.width / (img.width || 1),
-              scaleY: elem.height / (img.height || 1),
-              angle: elem.rotation,
-              visible: isVisible,
-              shadow: new fabric.Shadow({ color: 'rgba(0,0,0,0.3)', blur: 6 }),
-              data: { id: elem.id, type: 'qr', content: elem.content }
-            });
-            applyLockStatus(img, isLocked);
-            applyHitTestStatus(img);
-            canvas.add(img);
-            enforceZIndex();
-            canvas.renderAll();
+          const img = new fabric.Image(createQrCanvas(getQrLink(elem)) as unknown as HTMLImageElement);
+          img.set({
+            left: elem.x,
+            top: elem.y,
+            scaleX: elem.width / (img.width || 1),
+            scaleY: elem.height / (img.height || 1),
+            angle: elem.rotation,
+            visible: isVisible,
+            data: { id: elem.id, type: 'qr', content: elem.content }
           });
+          applyLockStatus(img, isLocked);
+          applyHitTestStatus(img);
+          canvas.add(img);
         }
       }
     });
@@ -1224,17 +1220,17 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
           onSelectElements?.([], null);
         }
       }}
-      className="flex-1 w-full h-full flex items-center justify-center overflow-y-auto bg-slate-900 relative p-4 py-8 custom-scrollbar select-none"
+      className="flex-1 min-h-0 w-full h-full flex overflow-auto bg-slate-900 relative p-4 custom-scrollbar select-none"
     >
       <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:32px_32px] pointer-events-none" />
 
-      <div className="canvas-scaler relative shrink-0 overflow-hidden shadow-2xl">
+      <div className="canvas-scaler relative m-auto shrink-0 overflow-hidden shadow-2xl">
         <div className="canvas-container absolute top-0 left-0 overflow-hidden">
           <canvas ref={canvasRef} />
         </div>
       </div>
 
-      <div className="absolute bottom-4 left-4 z-10 flex items-center gap-3 rounded-md border border-slate-600/70 bg-slate-950/90 px-3 py-2 text-white shadow-xl backdrop-blur">
+      <div className={`absolute bottom-4 left-4 z-10 flex items-center gap-3 rounded-md border border-slate-600/70 bg-slate-950/90 text-white shadow-xl backdrop-blur ${verticalControls ? 'flex-col-reverse px-2 py-3' : 'px-3 py-2'}`}>
         <button
           type="button"
           aria-label="Di chuyển khung vẽ"
@@ -1242,7 +1238,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
         >
           <Hand className="h-4 w-4" aria-hidden="true" />
         </button>
-        <div className="h-5 w-px bg-slate-600" />
+        <div className={verticalControls ? 'h-px w-5 bg-slate-600' : 'h-5 w-px bg-slate-600'} />
         <button
           type="button"
           onClick={() => setZoom((value) => Math.max(0.25, Number((value - 0.1).toFixed(2))))}
@@ -1259,7 +1255,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
           step={5}
           value={zoomPercent}
           onChange={(event) => setZoom(Number(event.target.value) / 100)}
-          className="h-1 w-32 accent-white"
+          className={verticalControls ? 'h-28 w-1 accent-white [direction:rtl] [writing-mode:vertical-lr]' : 'h-1 w-32 accent-white'}
         />
         <button
           type="button"
@@ -1272,7 +1268,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
         <button
           type="button"
           onClick={() => setZoom(1)}
-          className="min-w-10 text-right text-[11px] font-black text-slate-200 hover:text-white"
+          className="min-w-8 text-center text-[11px] font-black text-slate-200 hover:text-white"
           title="Đặt thu phóng về 100%"
         >
           {zoomPercent}%

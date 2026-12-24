@@ -371,7 +371,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         {onSelectRegion && (
           <button
             type="button"
-            onClick={onSelectRegion}
+            onClick={() => onSelectRegion()}
             title="Đục lỗ, cắt ảnh crop theo kích thước, tô đổi màu như Photoshop"
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
           >
@@ -534,17 +534,17 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
       </div>
 
       <div className="ml-auto flex flex-wrap items-center gap-1.5">
-        {selectedId && (
-          <button
-            type="button"
-            onClick={() => onDeleteElement(selectedId)}
-            title="Xóa đối tượng đang chọn (Delete)"
-            className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 shadow-sm"
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            <span>Xóa chọn</span>
-          </button>
-        )}
+        {/* Luôn giữ chỗ để thanh công cụ không rớt dòng, đẩy khung vẽ mỗi khi chọn đối tượng */}
+        <button
+          type="button"
+          onClick={() => selectedId && onDeleteElement(selectedId)}
+          disabled={!selectedId}
+          title="Xóa đối tượng đang chọn (Delete)"
+          aria-label="Xóa đối tượng đang chọn"
+          className="rounded-md border border-rose-200 bg-rose-50 p-2 text-rose-700 hover:bg-rose-100 disabled:opacity-40 disabled:hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700"
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </button>
 
         <button
           type="button"

@@ -127,7 +127,7 @@ export async function importDslrboothZip(file: File): Promise<Partial<FrameConfi
     elements.push({
       id: 'qr_' + generateId(),
       type: 'qr',
-      content: 'https://lumibooth.com/gallery',
+      content: '',
       x,
       y,
       width: qw,
