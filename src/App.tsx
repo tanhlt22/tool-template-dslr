@@ -51,9 +51,9 @@ export function App({ initialView = 'editor' }: { initialView?: AppView }) {
   const [isUsingSystemTemplate, setIsUsingSystemTemplate] = useState(false);
   const [pendingExportAfterSave, setPendingExportAfterSave] = useState(false);
   const [personalization, setPersonalization] = useState(DEFAULT_PERSONALIZATION);
-  const canvasSnapshotRef = useRef<(() => string | null) | null>(null);
+  const canvasSnapshotRef = useRef<((exportScale?: number) => string | null) | null>(null);
 
-  const handleCanvasSnapshotReady = useCallback((capture: (() => string | null) | null) => {
+  const handleCanvasSnapshotReady = useCallback((capture: ((exportScale?: number) => string | null) | null) => {
     canvasSnapshotRef.current = capture;
   }, []);
 
@@ -171,7 +171,7 @@ export function App({ initialView = 'editor' }: { initialView?: AppView }) {
     resolution: cs.resolution,
     prompt: cs.prompt,
     personalization,
-    getCanvasSnapshot: () => canvasSnapshotRef.current?.() ?? null,
+    getCanvasSnapshot: (exportScale) => canvasSnapshotRef.current?.(exportScale) ?? null,
     setBgImageUrl: cs.setBgImageUrl,
     setBackgroundType: cs.setBackgroundType,
     setSlots: layers.setSlots,

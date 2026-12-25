@@ -61,7 +61,7 @@ interface CanvasEditorProps {
   backgroundColor: string;
   backgroundType: 'color' | 'gradient' | 'ai';
   bgGradient: string;
-  onCanvasSnapshotReady?: (capture: (() => string | null) | null) => void;
+  onCanvasSnapshotReady?: (capture: ((exportScale?: number) => string | null) | null) => void;
   onDuplicateElement?: (ids?: string[] | string) => void;
   onDeleteElement?: (ids?: string[] | string) => void;
   onCopy?: (ids?: string[] | string) => boolean;
@@ -282,7 +282,7 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
 
     fabricCanvas.current = canvas;
 
-    const captureCurrentCanvas = () => {
+    const captureCurrentCanvas = (exportScale = 1) => {
       const currentCanvas = fabricCanvas.current;
       if (!currentCanvas) return null;
 
@@ -298,20 +298,21 @@ export const CanvasEditor: React.FC<CanvasEditorProps> = ({
         editorOnlyObjects.forEach((obj) => obj.set('visible', false));
         currentCanvas.renderAll();
         const currentWidth = currentCanvas.getWidth() || width;
-        const multiplier = Math.max(1, width / currentWidth);
+        const multiplier = Math.max(1, (width * exportScale) / currentWidth);
         const sourceCanvas = (
           (currentCanvas as any).toCanvasElement?.(multiplier) ||
           (currentCanvas as any).lowerCanvasEl
         ) as HTMLCanvasElement | undefined;
         const exportCanvas = document.createElement('canvas');
-        exportCanvas.width = width;
-        exportCanvas.height = height;
+        exportCanvas.width = Math.round(width * exportScale);
+        exportCanvas.height = Math.round(height * exportScale);
         const exportCtx = exportCanvas.getContext('2d');
         if (!sourceCanvas || !exportCtx) return null;
 
         exportCtx.imageSmoothingEnabled = true;
         exportCtx.imageSmoothingQuality = 'high';
-        exportCtx.drawImage(sourceCanvas, 0, 0, width, height);
+        exportCtx.drawImage(sourceCanvas, 0, 0, exportCanvas.width, exportCanvas.height);
+        exportCtx.scale(exportScale, exportScale);
         punchSnapshotSlotHoles(exportCtx, slotsRef.current);
         return exportCanvas.toDataURL('image/png');
       } catch {

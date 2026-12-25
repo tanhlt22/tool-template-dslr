@@ -1001,20 +1001,17 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
     if (slots.length === 0 || !canvas) return;
 
     const outCanvas = document.createElement('canvas');
-    outCanvas.width = canvasWidth;
-    outCanvas.height = canvasHeight;
+    outCanvas.width = canvas.width;
+    outCanvas.height = canvas.height;
     const ctx = outCanvas.getContext('2d');
     if (!ctx) return;
 
-    if (targetElement) {
-      ctx.save();
-      ctx.translate(targetElement.x, targetElement.y);
-      ctx.rotate(((targetElement.rotation || 0) * Math.PI) / 180);
-      ctx.drawImage(canvas, 0, 0, targetElement.width, targetElement.height);
-      ctx.restore();
-    } else {
-      ctx.drawImage(canvas, 0, 0, canvasWidth, canvasHeight);
-    }
+    // Giữ nguyên độ phân giải gốc của ảnh: quy đổi ô ảnh về tọa độ ảnh thay vì vẽ lại ảnh theo cỡ canvas
+    ctx.drawImage(canvas, 0, 0);
+    const frame = targetElement ?? { x: 0, y: 0, width: canvasWidth, height: canvasHeight, rotation: 0 };
+    ctx.scale(canvas.width / frame.width, canvas.height / frame.height);
+    ctx.rotate((-(frame.rotation || 0) * Math.PI) / 180);
+    ctx.translate(-frame.x, -frame.y);
 
     ctx.globalCompositeOperation = 'destination-out';
     const bleed = 3;
@@ -1062,7 +1059,8 @@ export const SelectRegionModal: React.FC<SelectRegionModalProps> = ({
     } else if (mode === 'punch_slot') {
       generatePunchSlotDataUrl((dataUrl) => {
         setIsProcessing(false);
-        onApply(dataUrl, true);
+        // Ảnh giữ nguyên vị trí, kích thước và góc xoay; chỉ ảnh nền (không phải layer) mới phủ kín canvas
+        onApply(dataUrl, !targetElement);
       });
     }
   };

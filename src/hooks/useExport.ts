@@ -26,7 +26,7 @@ interface UseExportOptions {
   setSlots: (slots: FrameSlot[]) => void;
   setActiveSidebarTab: (tab: SidebarTab) => void;
   personalization?: PersonalizationData;
-  getCanvasSnapshot?: () => string | null;
+  getCanvasSnapshot?: (exportScale: number) => string | null;
 }
 
 interface ExportResult {
@@ -88,7 +88,10 @@ export function useExport(options: UseExportOptions) {
     setExportResult(null);
 
     try {
-      const finalImageBase64 = getCanvasSnapshot?.() || await generateClientBase64(width, height, slots, getExportElements(), bgOptions);
+      // Cùng quy ước với ZIP: canvas thiết kế ở 300 DPI, 600 DPI xuất gấp đôi điểm ảnh
+      const exportScale = Math.max(resolution, 1) / 300;
+      const finalImageBase64 = getCanvasSnapshot?.(exportScale)
+        || await generateClientBase64(width, height, slots, getExportElements(), bgOptions, exportScale);
       setExportResult({
         success: true,
         frame_id: `client_${Date.now().toString().slice(-6)}`,

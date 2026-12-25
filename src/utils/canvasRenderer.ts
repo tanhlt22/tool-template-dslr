@@ -277,18 +277,20 @@ export async function generateClientBase64(
     backgroundColor: string;
     bgGradient: string;
     bgImageUrl: string | null;
-  }
+  },
+  exportScale = 1
 ): Promise<string> {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.round(width * exportScale);
+  canvas.height = Math.round(height * exportScale);
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  await renderBackground(ctx, width, height, bgOptions, elements);
+  await renderBackground(ctx, canvas.width, canvas.height, bgOptions, elements);
+  ctx.scale(exportScale, exportScale);
 
   // Punch holes in the background so slots are transparent
   punchSlotHoles(ctx, slots, false);
